@@ -22,40 +22,35 @@ dev/
 └── media/                     # Test video fixtures (gitignored)
 ```
 
-## Make targets
+## Make targets — the canonical commands
 
-`Makefile` provides shortcuts. **Note**: a few targets currently reference `docker compose.X.yml` (with a space) instead of `docker-compose.X.yml` (with a hyphen). The targets are broken until that typo is fixed — when in doubt, run the explicit `docker compose -f dev/docker-compose.X.yml ...` command shown below.
-
-```bash
-make help        # list targets
-make test        # build + run full test suite
-make test-build  # build only
-make test-run    # run only (requires built image)
-make test-clean  # remove containers and volumes
-make dev         # run app in development mode (live reload)
-make debug       # run app with debugpy attached
-```
-
-## Running the test suite
-
-The canonical command (also what CI runs):
+Use these; the `qa` agent and the commands in `.claude/commands/` rely on them.
 
 ```bash
-docker compose -f dev/docker-compose.test.yml build
-docker compose -f dev/docker-compose.test.yml run --rm \
-  -v "$(pwd)/coverage:/app/coverage" \
-  video-enhancer-test
+make help                    # list targets
+make test                    # build the image + full suite with coverage (what CI runs)
+make test-build              # build the test image only (after Dockerfile / requirements changes)
+make test-run                # full suite with coverage, XML in ./coverage/ (requires built image)
+make test-one T=tests/<path>[::TestClass::test_name]   # targeted tests, no coverage
+make lint                    # ruff gate: E4,E7,E9,F on src/ and tests/ (no CI lint step exists)
+make test-clean              # remove containers and volumes
+make dev                     # run app in development mode (live reload)
+make debug                   # run app with debugpy attached
 ```
 
-What this does:
+**Always `docker compose run -T`** (the targets already do). Without `-T` compose allocates a
+pseudo-TTY: in a non-interactive shell (Claude's Bash tool, scripts) the output never arrives and the
+command looks hung.
+
+## What the test run does
 
 - Builds the production `Dockerfile` (so tests run against the same Python and FFmpeg as prod).
-- Mounts `src/`, `tests/`, `dev/` into the container.
-- Mounts `tests/data/` and `tests/media/` read-only.
-- Installs `dev/requirements-dev.txt` (pytest, pytest-mock, pytest-cov, debugpy).
+- Mounts `src/` at `/app`, plus `tests/`, `dev/` and `.coveragerc`; `tests/data/` and `tests/media/`
+  read-only. The root `pytest.ini` is **not** mounted, so its options do not apply in the container.
+- Installs `dev/requirements-dev.txt` (pytest, pytest-mock, pytest-cov, pytest-asyncio, httpx2, debugpy).
 - Runs `pytest tests/ -v --cov=. --cov-report=term-missing --cov-report=xml:coverage/coverage.xml`.
 
-Output: ~260 tests, ~2 s, coverage XML in `./coverage/`.
+Output: ~740 tests in a few seconds.
 
 ### Anything written under `/app` lands in `./src`
 
@@ -74,22 +69,14 @@ Output: ~260 tests, ~2 s, coverage XML in `./coverage/`.
   `.gitignore` and `.dockerignore` both cover these, so they will not be committed or shipped, but they do
   accumulate. `git status` staying clean is not evidence that `src/` is clean — check with `ls -a src/`.
 
-### Running a single test
+### Ad-hoc commands in the test image
+
+The compose service's entrypoint is `/bin/sh -c`, so pass **one quoted string**, and install the dev
+requirements first if it needs pytest:
 
 ```bash
-docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test \
-  python -m pytest tests/application/test_process_videos_use_case.py::TestProcessVideosUseCase::test_read_video_metadata_invalid_format -v
-```
-
-Override the entrypoint by passing the full pytest command after the service name. The compose file's default `command` is replaced.
-
-### Running with markers
-
-`pytest.ini` defines `unit`, `integration`, `slow` markers. Tests aren't widely tagged, but the infrastructure is there:
-
-```bash
-docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test \
-  python -m pytest tests/ -v -m "not slow"
+docker compose -f dev/docker-compose.test.yml run --rm -T video-enhancer-test \
+  "pip install -q -r dev/requirements-dev.txt && python -m pytest tests/ -m 'not slow' -p no:cacheprovider"
 ```
 
 ## Running the app for development

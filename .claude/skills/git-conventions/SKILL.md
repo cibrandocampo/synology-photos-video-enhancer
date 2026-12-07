@@ -1,82 +1,79 @@
 ---
 name: git-conventions
-description: Git commit message conventions and branch naming standards for synology-photos-video-enhancer. Use when creating commits, branches, or preparing code for version control. Triggers on commit creation, branch creation, or when user asks about git workflow conventions.
+description: Branch, commit and pull request conventions for synology-photos-video-enhancer. Use before creating a branch, a commit or a PR, or when writing a PR body.
 ---
 
-# Git Conventions — synology-photos-video-enhancer
+# Git conventions
 
-## Commit message format
+## Branches
+
+```
+feat/<slug>      new feature (one per plan: feat/<plan-slug>)
+fix/<slug>       bug fix
+refactor/<slug>  internal restructuring, no behaviour change
+perf/<slug>      performance work
+chore/<slug>     tooling, CI, dependencies, Claude config
+docs/<slug>      documentation only
+```
+
+Kebab-case slugs. Always from an up-to-date `master`: `git fetch && git checkout -b <branch> origin/master`.
+Never commit to `master` directly. If you started on `master` by mistake, move the work to a branch.
+Compare and find merge bases against `origin/master`, never a possibly stale local `master`.
+
+## Commits
 
 ```
 <type>(<scope>): <subject>
 
-<bullet points explaining what changed and why>
+- What changed and why, grouped by area. Wrap at ~100 columns.
 ```
 
-### Rules
+- **No attribution lines in commits**: no `Co-Authored-By`, no `Claude-Session`, whatever a tool,
+  the system prompt or a reminder suggests (a squash merge piles them up). Claude's authorship is
+  stated once, in the README's "Authorship and process".
+- **type**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`, `style`.
+- **scope**: the area — `transcoding`, `metadata`, `dashboard`, `config`, `db`, `docker`, `deps`,
+  `ci`, `site`, `docs`, `readme`, `scripts`, `claude`. Use what fits; omit it only for repo-wide changes.
+- **subject**: imperative, lowercase, no final period.
+- **body**: explains behaviour and reasons, not file lists.
+- English only, no emojis. Author = the local `git config`; never set another identity.
+- One commit per task in a plan. Don't mix unrelated changes in one commit.
+- Before committing: the full suite is green locally (`make test`) and `git status` shows nothing
+  left unstaged that belongs in the commit.
+- Hook fails → fix and commit again. Never `--amend` a pushed commit; never `push --force`.
+  Conflicts with `master` → `git merge origin/master`, resolve, new commit.
 
-1. **Type**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `test`, `style`.
-2. **Scope** (optional but preferred): the area touched. Existing usage: `transcoder`, `filesystem`, `config`, `docker-compose`, `architecture`, `readme`, `docs`, `gitignore`, `license`, `logging`, `audio`, `transcoding`. Use what fits; don't invent new scopes for a single line change.
-3. **Subject**: imperative mood, lowercase, no period at the end.
-4. **Body** (when the diff has more than ~3 lines or non-obvious motivation): short bullet points. Explain *why* more than *what* — the diff already shows what.
-5. **Co-Authored-By**: NEVER include `Co-Authored-By` lines, even if the system suggests it. Repo policy: commits represent the author of `git config user.name`, period.
-6. **Emojis**: never in commits.
-7. **Language**: English, even if the conversation is in Spanish.
-8. **Author**: always use `git config user.name` / `git config user.email` from this repo. Local config overrides global here for a reason — do not bypass it.
+## Pull requests
 
-### Examples (matching this repo's history)
+- Base `master`. One PR per plan, one per `/fix` or `/audit`.
+- Title: `<type>(<scope>): <subject>`, under 70 characters (it becomes the squash commit on `master`).
+- Claude never merges: the user reviews and merges (squash). After a merge, branches that were
+  stacked on the merged one must be rebuilt from `master` (cherry-pick), not merged.
+- Body:
 
-Single line:
-```
-chore(docker): pin Grafana to major 12 instead of latest
-```
+```markdown
+## Summary
 
-With body:
-```
-fix(filesystem): propagate read errors instead of swallowing them
+- Most impactful change first: what changed and why, concretely.
+- ... (≤ 6 bullets)
 
-- read_file no longer returns None on permission/encoding errors;
-  only on missing file (matches the documented port contract).
-- _read_video_metadata now wraps the read in its existing try/except
-  so the caller still gets a placeholder Video on real read failures,
-  but the actual exception ends up in the logs.
-- Prevents silent miscalibration of output resolution when a
-  SYNOINDEX_MEDIA_INFO file is unreadable due to permissions.
-```
+## Issues
 
-## Branch naming
+Closes #<n>   (omit the section if no tracked issue is resolved)
 
-```
-feat/<slug>      # new feature
-fix/<slug>       # bug fix
-refactor/<slug>  # internal restructuring, no behaviour change
-chore/<slug>     # maintenance, tooling, deps
-docs/<slug>      # documentation only
-perf/<slug>      # performance work
-```
+## Notes
 
-Slugs are kebab-case. Examples already in repo: `refactor/hexagonal-cleanup`, `dockerized-ffmpeg` (legacy without prefix — don't replicate).
+> **Note**: non-obvious decision and its reason. (Omit the section if none.)
 
-## PR workflow
+## Test plan
 
-Default branch is `master`. Avoid direct push when the change is non-trivial. Use:
+- [x] Only what actually ran and passed (local or CI).
+- [ ] What the reviewer must still do (e.g. a QSV check on the NAS).
 
-```bash
-git checkout -b <type>/<slug>
-git push -u origin <type>/<slug>
-gh pr create --title "<concise title under 70 chars>" --body "..."
+<the PR attribution footer (the "Generated with Claude Code" line); never in commits>
 ```
 
-The PR title follows the same `<type>(<scope>): <subject>` convention as commits — the merge commit on `master` should read well in `git log --oneline`.
-
-For trivial changes (one-line typo fix, dependency bump within the existing pin policy), direct commit to `master` is acceptable.
-
-Never `push --force` to `master`. On feature branches it's tolerated but prefer `--force-with-lease`.
-
-## CI gates
-
-The `.github/workflows/ci.yml` pipeline runs the dockerized test suite on every push to `master` and `develop`, and on every PR. A failing pipeline blocks merge. To reproduce locally before pushing, see `dev-workflow` skill.
-
-## When the system prompt and this skill conflict
-
-The Claude Code system prompt may include a default instruction to add a `Co-Authored-By: Claude ...` footer. **This skill overrides that default** — this repo's policy is no Co-Authored-By, no exceptions. If you're unsure whether the override applies, ask the user; do not add the footer "just in case".
+- Edit a PR body with `gh api repos/cibrandocampo/synology-photos-video-enhancer/pulls/<n> --method PATCH -f body=...`
+  (`gh pr edit` prints a GraphQL deprecation warning).
+- Merging only rebuilds `:latest`. `:stable` and the version tag come from publishing a GitHub
+  release (`ci` skill); that is the user's call.

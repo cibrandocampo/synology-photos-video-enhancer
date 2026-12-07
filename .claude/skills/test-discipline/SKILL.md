@@ -17,12 +17,12 @@ The test suite is dockerized (`dev/docker-compose.test.yml`), runs in CI on ever
    - **The app code** — real regression or feature gap.
    - **The infrastructure** — Docker image stale, bind-mount permissions, env vars missing, base image change.
    Identify the layer first, then fix there. Do not paper over an app bug with a test tweak.
-5. **Re-run until green.** One pass of the failing test alone is not enough — also run the full suite (`make test` or the docker compose command) to catch unintended regressions before declaring done.
+5. **Re-run until green.** One pass of the failing test alone is not enough — also run the full suite (`make test-run`) to catch unintended regressions before declaring done.
 
 ## Required workflow when a test fails
 
 1. **Read the failure.** Stack trace, captured stdout/stderr from `--tb=short`, and the assert diff. Don't guess from the test name.
-2. **Reproduce in isolation.** `docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test python -m pytest tests/path/test_x.py::TestY::test_z -v`. If it passes alone but fails in the full run, suspect order dependency or shared state (DB, filesystem, monkeypatch leaking).
+2. **Reproduce in isolation.** `make test-one T=tests/path/test_x.py::TestY::test_z`. If it passes alone but fails in the full run, suspect order dependency or shared state (DB, filesystem, monkeypatch leaking).
 3. **Classify the layer.** Test drift / app bug / infra mismatch (see core principle 4).
 4. **Apply the minimal fix.** Touch only what the diagnosis pointed to. Do not bundle unrelated cleanups in the same commit.
 5. **Re-run the failing test isolated.** Expect green.
@@ -43,8 +43,11 @@ The test suite is dockerized (`dev/docker-compose.test.yml`), runs in CI on ever
 
 Common shapes in this repo:
 
-- **Stale Docker image**: tests pass locally but you changed `requirements.txt` or `Dockerfile` and didn't rebuild. Solution: `docker compose -f dev/docker-compose.test.yml build` (or `make test` which does both).
+- **Stale Docker image**: tests pass locally but you changed `requirements.txt` or `Dockerfile` and didn't rebuild. Solution: `make test-build` (or `make test`, which does both).
 - **Bind-mount permission mismatch**: tests that read `tests/media/` or `tests/data/` fail with `PermissionError` only inside Docker. Solution: check the mount in `dev/docker-compose.test.yml` — those should be `:ro`. If they're not, the test container may have polluted the host directory.
+- **Fixture in the wrong place**: committed fixtures go in `tests/fixtures/<area>/`, never `tests/data/`: that path is
+  git-ignored (generic `data/` rule) and root-owned (it backs the test DB), so the file is never committed and CI fails on a
+  fresh checkout. Locate it with `Path(__file__).parent.parent / "fixtures"`; confirm with `git check-ignore -v <path>`.
 - **Missing env var**: the test container has minimal env vars set explicitly in `dev/docker-compose.test.yml`. If a new test needs a new env var, add it there explicitly — don't rely on the host having it.
 - **Pytest collecting test files outside `tests/`**: `pytest.ini` pins `testpaths = tests`. If you add tests elsewhere, they won't run in CI.
 
@@ -96,7 +99,7 @@ Rules that follow from it:
 - [ ] Every failure I saw was diagnosed, not patched away.
 - [ ] Assertions are specific — not `is not None` when an exact value is known.
 - [ ] No `pytest.skip`, no commented assertions, no loosened sleeps.
-- [ ] Full suite passes: `make test` (or equivalent docker command) shows zero failures, zero unexpected skips.
+- [ ] Full suite passes: `make test` shows zero failures, zero unexpected skips.
 - [ ] Coverage didn't drop on lines I touched. `pytest.ini` produces an HTML report — check it if a regression in coverage is suspected.
 - [ ] Each new test would fail if the rule it names were removed — not merely if the code crashed.
 
