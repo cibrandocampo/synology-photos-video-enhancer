@@ -1,125 +1,97 @@
 ---
-description: Plan a new feature — conceptual design, scope, and proposal
+description: Brainstorm and plan a new feature — design, scope and decisions agreed with the user
 argument-hint: <brief description of the feature>
 ---
 
-# Plan feature: $1
+# Plan feature: $ARGUMENTS
 
-**Goal**: produce a design document approved by the user.
-**Behaviour**: you only plan and ask questions. No code, no tasks, no files beyond the plan document itself.
-
----
-
-## Phase 1 — Understand the goal
-
-1. Read `CLAUDE.md` (if present) and `MEMORY.md` for project context.
-2. Read `docs/` for existing documentation (`configuration.md`, `sqlite-schema.md`, `supported-formats.md`, `DOCKER.md`, etc.).
-3. If previous plans exist in `docs/plans/`, read them to understand decisions already made.
-4. Ask the user everything needed with `AskUserQuestion`:
-   - What problem does this feature solve?
-   - What layers does it affect? (`domain`, `application`, `infrastructure`, `controllers`, frontend, infra/Docker, tests)
-   - Are there open design decisions?
-   - Are there constraints or preferences? (e.g.: "no schema migration", "infrastructure only", "must run on arm64 Synology")
-
-**Never assume. If anything is unclear, ask with `AskUserQuestion` before continuing. Five questions now beats a full rewrite later.**
-
-**Do not advance to Phase 2 until you have clear answers.**
+**Goal**: a plan document the user has approved, with no open decisions.
+**Behaviour**: think with the user, then write the plan. No code and no tasks yet.
 
 ---
 
-## Phase 2 — Explore the affected code
+## Phase 1 — Context
 
-1. Use `Explore` agents to understand the current state of the code in affected areas.
-2. Identify:
-   - Files that will be modified or created.
-   - Existing patterns that must be followed (consult `backend-patterns`, `frontend-patterns` skills when present; always honour the hexagonal split in `dev-workflow` skill: `domain` imports nothing, `application` imports only `domain`, `infrastructure` and `controllers` are the only places that touch third-party libraries).
-   - Dependencies between components.
-   - Known risks or pitfalls (consult `MEMORY.md`).
-3. Present the user with a summary of findings and validate your understanding.
+1. Read `CLAUDE.md`, `MEMORY.md`, `README.md`, existing `docs/plans/` and `docs/tasks/INDEX.md`.
+2. Read the docs (`docs/`, `src/README.md`, skills) of every area the feature touches.
+3. Explore the affected code (directly, or with `Explore` agents for broad sweeps). Read the real
+   code before proposing changes to it.
+4. If the feature depends on an external system (FFmpeg, Synology's on-disk metadata, a library),
+   check its current documentation instead of relying on memory.
 
----
+## Phase 2 — Brainstorm
 
-## Phase 3 — Write the proposal
+Share with the user, briefly:
 
-Create the plan document at `docs/plans/<feature-name>.md` with this structure:
+- What you understood the problem to be, and what you found in the code that matters.
+- 2–3 viable approaches with their trade-offs, and **your recommendation**.
+- The questions only the user can answer.
+
+Then ask with `AskUserQuestion` (several rounds if needed): goals, constraints, preferences, how
+it will be deployed and used, what is out of scope. Recommended option first.
+
+**Never assume a functional or conceptual point. Do not write the plan while one is open.**
+
+## Phase 3 — Write the plan
+
+`docs/plans/<feature-slug>.md`:
 
 ```markdown
 # Feature name
 
 ## Context
+What problem it solves and why now.
 
-What problem it solves. Why it is needed now.
+## Decisions confirmed with the user
+| Topic | Decision | Why |
+|-------|----------|-----|
 
-## Decisions confirmed with user
-
-| Topic | Decision |
-|-------|----------|
-| ... | ... |
-
-## Design proposal
-
-Conceptual design (not code). Components involved, data flow,
-architecture decisions. Respect the hexagonal direction of imports.
+## Design
+Components, data flow, interfaces (ports, adapters, dashboard routes, storage), how it is deployed.
+A small ASCII diagram if it helps. Concepts, not code.
 
 ## Scope
+### Included
+### Not included
 
-### What is included
-- ...
-
-### What is NOT included
-- ...
-
-## Affected layers
-
-| Layer | Impact |
-|-------|--------|
-| Domain (`src/domain/`) | ... |
-| Application (`src/application/`) | ... |
-| Infrastructure (`src/infrastructure/`) | ... |
-| Controllers (`src/controllers/`) | ... |
-| Frontend | ... |
-| Infrastructure (Docker / compose / CI) | ... |
-| Database (SQLite schema) | ... |
-| Tests (`tests/`) | ... |
+## Affected areas
+| Area | Impact |
+|------|--------|
+| domain/ (models, ports) | ... |
+| application/ (use cases) | ... |
+| infrastructure/ (adapters, web) | ... |
+| database (SQLite schema, existing rows) | ... |
+| site/, docs/ | ... |
+| Docker / CI | ... |
 
 ## Implementation order
+High-level steps. Foundations (ports, schema, tooling) first.
 
-Numbered list of high-level steps. Domain → application → infrastructure → controllers → tests is the typical order for this project.
+## Testing strategy
+What is unit-tested, what is checked against real media in the test image, what needs a manual
+check by the user (hardware acceleration on the NAS, the production library).
 
-## Critical files
+## Risks
 
-| File | Changes |
-|------|---------|
-| ... | ... |
-
-## Risks and considerations
-
-- Hardware-acceleration regressions on arm64 / amd64 (see `dev-workflow` matrix).
-- Schema migration impact on existing SQLite databases.
-- ...
-
-## Open design decisions
-
-(If there are decisions yet to be made, list them here. They must be closed before creating tasks.)
+## Refutation
+The `refuter`'s objections (Phase 4) and how each was resolved, or why it stands.
 ```
 
-Present the document to the user and ask for feedback.
+The plan must be self-contained: someone without this conversation must understand it.
 
----
+## Phase 4 — Refute
 
-## Phase 4 — Iterate until approval
+Launch the `refuter` subagent (`.claude/agents/refuter.md`) on the plan file. It tries to prove the
+design wrong: assumptions against the real code and external systems, failure modes, edge cases,
+simpler alternatives. For each objection: fix the plan, or answer it in `## Refutation` with the
+reason it stands. Questions it raises that only the user can answer go to the user
+(`AskUserQuestion`). Run it again after substantial changes, until it `HOLDS` or every remaining
+objection is answered.
 
-- If the user has feedback, adjust the document.
-- If there are open decisions, close them with `AskUserQuestion`.
-- Once approved, tell the user: **"Plan saved. Next step: `/dev-2-tasks docs/plans/<feature-name>.md`"**
+## Phase 5 — Approve
 
----
+Present the plan (summary + path) with the refutation summary (what changed because of it). Iterate
+until the user approves. Then create the feature branch from an up-to-date `master`
+(`git-conventions`). Plans are local (`docs/plans/` is git-ignored): nothing to commit yet.
 
-## Unbreakable rules
-
-- **Do not implement anything**: no code, no tasks, no files beyond the plan document.
-- **Ask before assuming**: if in doubt, use `AskUserQuestion`. Always.
-- **Read the actual code** before proposing changes to existing areas.
-- **The document must be self-contained**: someone reading it without prior context must understand the proposal.
-- **All exploration and verification commands via Docker** (`dev-workflow` skill).
-- **Documentation language: English.**
+Continue straight to `/dev-2-tasks docs/plans/<feature-slug>.md` unless the user wants to stop.

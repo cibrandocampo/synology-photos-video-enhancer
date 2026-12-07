@@ -220,6 +220,30 @@ Uses **Hexagonal Architecture (Ports and Adapters)** pattern to ensure:
 - [FFmpeg Documentation](https://ffmpeg.org/documentation.html)
 - [SynoCommunity](https://synocommunity.com/)
 
+## Working with Claude Code
+
+`CLAUDE.md` sets the ground rules and `.claude/` holds the workflow, adapted from
+[fastapi-react-template](https://github.com/cibrandocampo/fastapi-react-template):
+
+```
+/dev-1-plan → /dev-2-tasks → /dev-3-run → /dev-4-qa → /push      a feature: planned, refuted, built, QA'd per task
+/fix → /push                                                      a small fix
+/audit <area>                                                     a consistency review
+```
+
+The skills describe this codebase (`architecture`, `security`, `ci`, `dev-workflow`) and the way of
+working (`git-conventions`, `test-discipline`, `memory-conventions`); `MEMORY.md` keeps what the code
+cannot say. Two agents work apart from the implementer: `refuter` tries to prove plans and tasks wrong
+before they are built, and `qa` re-runs every check after. Everything runs in Docker (`make test`,
+`make lint`).
+
+### Authorship and process
+
+This project is developed hand in hand with [Claude](https://claude.com/claude-code) (Anthropic's AI,
+through Claude Code): Claude writes most of the code, tests and documentation; the maintainer sets the
+direction, takes the decisions, and reviews and merges every pull request. Commits do not carry
+per-commit co-author lines: this section is the attribution for the whole repository.
+
 ## Acknowledgments
 
 This project would not be possible without the following open-source projects:

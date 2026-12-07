@@ -261,3 +261,5 @@ Thumbs.db
 .claude/*
 !.claude/skills/
 !.claude/commands/
+!.claude/settings.json
+!.claude/agents/

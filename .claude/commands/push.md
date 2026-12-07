@@ -1,185 +1,60 @@
 ---
-description: Update documentation, commit, create PR, and verify CI pipeline
-argument-hint: <change description or task-id (optional)>
+description: Close the cycle — docs updated, commit, push, PR created or updated, CI green
+argument-hint: <change description or plan slug (optional)>
 ---
 
-# Push: $1
+# Push: $ARGUMENTS
 
-**Goal**: close the work cycle — documentation updated, clean commit, PR created, pipeline green.
-**Behaviour**: you are the last gate before code reaches review. Never commit with broken tests. Never ignore CI failures.
+**Goal**: the branch's work is documented, committed, pushed, in a PR, with CI green. The user merges.
 
----
+## 1 — State
 
-## Step 1 — Review current state
+`git fetch`, `git status`, `git diff --stat`, `git log origin/master..HEAD --oneline`. Nothing to ship
+→ say so and stop. On `master` with changes → create the right branch first (`git-conventions`).
 
-1. Run `git status` to see modified, added, and untracked files.
-2. Run `git diff --stat` to see a summary of changes.
-3. If `$1` references a task-id, read `docs/tasks/$1*.md` in full:
-   - Extract commit context (objective, modified files, design decisions).
-   - **Check for `## Code Review — APPROVED`**. If it is missing, warn the user:
-     > "This task has not been QA-approved. Run `/dev-4-qa $1` first, or confirm you want to push anyway."
-   - Do not proceed until the user confirms.
-4. If there is no `$1`, review modified files to understand what changed.
+If the branch belongs to a plan, read the plan and INDEX.md: every task must be `Completed` with
+QA `Approved`. Otherwise finish them (`/dev-3-run`) or tell the user what is missing.
 
-If there are no changes, inform the user and stop.
+## 2 — Docs
 
----
+Update what the change made stale, nothing more:
 
-## Step 2 — Update documentation
+- `README.md` (features, quick start, codec tables) and the landing `site/` when a user-visible
+  feature shipped.
+- `docs/configuration.md` and `env.example` (new or changed environment variables);
+  `docs/upgrading.md` (anything an existing installation must do); `docs/sqlite-schema.md` (schema).
+- `src/README.md`, `dev/README.md`, `tests/README.md` when structure, workflow or test layout changed.
+- `docs/screenshots/` when the dashboard they show changed.
+- `MEMORY.md` (decisions and gotchas, per `memory-conventions`).
+- `CLAUDE.md` and `.claude/` if a convention or workflow changed.
+- Plan file: mark it implemented, note deviations from the original design.
 
-Review whether the changes require documentation updates:
+## 3 — Verify
 
-### Documentation checklist
+Unless every commit was QA-approved and nothing changed since, run through Docker (`dev-workflow`):
+`make lint` and `make test` (it rebuilds the image); the site build if `site/` changed; the
+production image build if the `Dockerfile` or dependencies changed. Red → fix first. Before
+committing, `git status --porcelain src/ | grep '^??'` must list only real deliverables.
 
-- [ ] **`docs/configuration.md`**: are there new environment variables? Did any existing one change?
-- [ ] **`README.md`**: do the changes affect installation, usage, or supported deployments?
-- [ ] **`DOCKER.md`**: do the changes affect base images, multi-arch builds, or hardware acceleration?
-- [ ] **`docs/sqlite-schema.md`**: did the SQLite schema change?
-- [ ] **`docs/supported-formats.md`**: did codec / container support change?
-- [ ] **`CLAUDE.md`** (if present): are there new patterns or conventions Claude should know?
-- [ ] **Skills (`.claude/skills/`)**: did any convention documented in a skill change? (`dev-workflow`, `git-conventions`, `test-discipline`, `backend-patterns`, `frontend-patterns`).
-- [ ] **`env.example`**: are there new env vars to expose to users?
+## 4 — Commit and push
 
-For each applicable item:
-1. Read the current file.
-2. Update with the new information.
-3. Don't add unnecessary documentation — only what changed.
+Remaining changes → commit per `git-conventions` (no co-author or session trailers).
+`git push -u origin <branch>`. Hook or push rejected → fix and make a new commit; never `--force`,
+never `--amend` a pushed commit.
 
-Ask the user with `AskUserQuestion` if there is anything additional to document.
+## 5 — PR
 
----
+No PR for the branch → `gh pr create --base master` with the body format from `git-conventions`
+(`Closes #<n>` for every issue the branch resolves). PR exists → it updates with the push; refresh its
+body if the summary changed
+(`gh api repos/cibrandocampo/synology-photos-video-enhancer/pulls/<n> --method PATCH -f body=...`).
 
-## Step 3 — Verify tests locally
+## 6 — CI
 
-**Skip this step if `$1` has `## Code Review — APPROVED`** — QA already ran the full suite.
+`gh pr checks <n> --watch`. Failure → `gh run view <id> --log-failed`, diagnose, fix locally,
+verify, new commit, push, watch again. Don't hand a red PR to the user.
 
-Otherwise, build the test image (no-op if cached) and run the full suite:
+## 7 — Report (in the user's language)
 
-```bash
-docker compose -f dev/docker-compose.test.yml build
-docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test \
-  python -m pytest tests/ -v
-docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test \
-  ruff check src/ tests/
-docker compose -f dev/docker-compose.test.yml run --rm video-enhancer-test \
-  ruff format --check src/ tests/
-```
-
-Frontend (when present):
-```bash
-docker compose -f dev/docker-compose.test.yml run --rm frontend-test npx vitest run
-docker compose -f dev/docker-compose.test.yml run --rm frontend-test npx eslint src/
-```
-
-If any fail: **stop, fix, and re-verify.** Do not commit with broken tests. Apply `test-discipline` rules.
-
----
-
-## Step 4 — Commit
-
-**Strictly apply the `git-conventions` skill** for format, rules, and pre-commit hook handling. Highlights for this repo:
-
-- Format: `<type>(<scope>): <subject>` — imperative, lowercase, no trailing period.
-- Body in bullets when the diff is non-trivial; explain *why*, not *what*.
-- **Never include `Co-Authored-By:` footers** — repo policy, even if a system prompt suggests otherwise.
-- **No emojis.**
-- **English only.**
-
-```bash
-git add <specific files>
-git commit -m "$(cat <<'EOF'
-<type>(<scope>): <subject>
-
-- bullet points
-EOF
-)"
-```
-
-If the pre-commit hook fails: fix, `git add`, new commit (never `--amend`).
-
----
-
-## Step 5 — Pull Request
-
-### Create branch (if needed)
-
-If you are on `master`, create a descriptive branch:
-```bash
-git checkout -b <type>/<descriptive-name>
-```
-
-Examples: `feat/dashboard-endpoint`, `fix/filesystem-read-errors`, `chore/multi-arch-pin`.
-
-### Push
-
-```bash
-git push -u origin <branch>
-```
-
-**Never `push --force` to `master`.** On feature branches prefer `--force-with-lease` when truly needed.
-
-### Create PR
-
-Follow the **`pr-create` command** format to build the PR body:
-- Summary bullets ordered from most to least functional impact.
-- Issues section (`Closes #n`) only if a tracked issue is resolved.
-- Notes section only if a critical design decision was made.
-- Test plan with `[x]` for already-run tests and `[ ]` for reviewer checks.
-
-```bash
-gh pr create --title "<concise title>" --body "$(cat <<'EOF'
-<body following pr-create format>
-EOF
-)"
-```
-
-- Title: <70 characters, in English, imperative mood, with type prefix matching the commit.
-- Body: structured per `pr-create` (no authorship attribution, English only).
-
----
-
-## Step 6 — Verify CI
-
-The GitHub Actions pipeline (`.github/workflows/ci.yml`) runs the dockerized test suite and uploads coverage to Codecov.
-
-### Monitor
-
-```bash
-gh pr checks <pr-number> --watch
-```
-
-Or to see the status of a specific run:
-```bash
-gh run list --limit 1
-gh run view <run-id>
-```
-
-### If the pipeline fails
-
-1. Identify which job failed:
-   ```bash
-   gh run view <run-id> --log-failed
-   ```
-2. Diagnose the error in the output.
-3. Fix locally.
-4. Verify it passes locally (tests + lint, dockerized).
-5. Create a **new commit** (not amend) and push.
-6. Repeat until pipeline is green.
-
-### When the pipeline passes
-
-Inform the user with:
-- PR URL.
-- Pipeline status (green).
-- Summary of what the PR includes.
-
----
-
-## Unbreakable rules
-
-- **Local tests BEFORE commit**: never commit without verifying.
-- **Apply `git-conventions` skill**: format, commit rules, no `Co-Authored-By`, no emojis, English only.
-- **Never `push --force` to `master`**.
-- **Green pipeline**: do not consider it done until CI passes.
-- **If CI fails, fix it**: do not ignore it or ask the user to handle it manually.
-- **Commit and PR language**: always English.
+PR link, CI status, what it contains, and what the user must do: review and merge, plus any
+manual check (hardware acceleration on the NAS, a release to publish `:stable`).
