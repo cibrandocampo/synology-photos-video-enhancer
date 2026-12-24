@@ -116,13 +116,12 @@ class FFmpegTranscoder(Transcoder):
         output_path = self.transcoding.transcoded_video.path
         try:
             previous = os.stat(output_path)
-            # Mode and owner go first: they decide who can read the file, and must
-            # not be lost if the extended attributes copystat adds cannot be copied.
-            os.chmod(self._temporary_path, stat.S_IMODE(previous.st_mode))
             os.chown(self._temporary_path, previous.st_uid, previous.st_gid)
-            shutil.copystat(output_path, self._temporary_path)
-            # copystat brings the old modification time along; this file is new.
-            os.utime(self._temporary_path)
+            # On DSM the file inherits the folder's ACL, and any chmod, even to the
+            # same mode, discards it. shutil.copystat is ruled out for that reason.
+            mode = stat.S_IMODE(previous.st_mode)
+            if stat.S_IMODE(os.stat(self._temporary_path).st_mode) != mode:
+                os.chmod(self._temporary_path, mode)
         except OSError as error:
             self.logger.warning(
                 f"Could not copy the permissions of {output_path}: {error}"
