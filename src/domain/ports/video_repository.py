@@ -1,11 +1,11 @@
 """Port for video repository operations."""
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Dict, Optional
 
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from domain.models.transcoding import Transcoding
+    from domain.models.transcoding import Transcoding, TranscodingStatus
 
 
 class VideoRepository(ABC):
@@ -21,6 +21,16 @@ class VideoRepository(ABC):
             
         Returns:
             Transcoding if found, None otherwise
+        """
+        pass  # pragma: no cover
+
+    @abstractmethod
+    def find_statuses(self) -> Dict[str, "TranscodingStatus"]:
+        """
+        Reads the status of every recorded transcoding.
+
+        Returns:
+            Status of each transcoding, keyed by original video path
         """
         pass  # pragma: no cover
 

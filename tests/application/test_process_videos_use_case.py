@@ -5,7 +5,7 @@ import os
 from typing import Dict, List, Optional
 from unittest.mock import patch
 from domain.models.video import Video, VideoTrack, AudioTrack, Container
-from domain.models.transcoding import Transcoding, TranscodingStatus
+from domain.models.transcoding import TranscodingStatus
 from domain.models.app_config import VideoConfig, AudioConfig
 from domain.constants.video import VideoCodec, VideoProfile
 from domain.constants.resolution import VideoResolution
@@ -139,12 +139,9 @@ class TestProcessVideosUseCase:
         mock_filesystem.file_exists.return_value = True
         mock_filesystem.find_transcoded_video.return_value = OUTPUT_PATH
 
-        existing_transcoding = Transcoding(
-            original_video=sample_video,
-            transcoded_video=make_video(OUTPUT_PATH, 1280, 720),
-            status=TranscodingStatus.COMPLETED,
-        )
-        mock_video_repository.find_by_original_path.return_value = existing_transcoding
+        mock_video_repository.find_statuses.return_value = {
+            VIDEO_PATH: TranscodingStatus.COMPLETED
+        }
 
         result = use_case.execute()
 
@@ -157,7 +154,7 @@ class TestProcessVideosUseCase:
     ):
         """Test execute when video needs transcoding."""
         mock_filesystem.find_videos.return_value = [VIDEO_PATH]
-        mock_video_repository.find_by_original_path.return_value = None
+        mock_video_repository.find_statuses.return_value = {}
 
         with patch.object(use_case, "_transcode_video", return_value=True):
             result = use_case.execute()
@@ -171,7 +168,7 @@ class TestProcessVideosUseCase:
     ):
         """Test execute when transcoding fails."""
         mock_filesystem.find_videos.return_value = [VIDEO_PATH]
-        mock_video_repository.find_by_original_path.return_value = None
+        mock_video_repository.find_statuses.return_value = {}
 
         with patch.object(use_case, "_transcode_video", return_value=False):
             result = use_case.execute()
@@ -231,60 +228,49 @@ class TestProcessVideosUseCase:
 
         assert framerate is FrameRate.FPS_29_97
 
-    def test_is_transcoding_valid_completed_status(self, use_case, sample_video):
-        """Test _is_transcoding_valid with completed status."""
-        transcoding = Transcoding(
-            original_video=sample_video,
-            transcoded_video=make_video("/test/transcoded.mp4", 1280, 720),
-            status=TranscodingStatus.COMPLETED,
+    @pytest.mark.parametrize(
+        "status", [TranscodingStatus.PENDING, TranscodingStatus.FAILED, None]
+    )
+    def test_unfinished_video_is_processed(self, use_case, status):
+        assert use_case._is_up_to_date(VIDEO_PATH, status) is False
+
+    def test_not_required_video_is_skipped_while_synology_has_no_preview(
+        self, use_case, mock_filesystem
+    ):
+        mock_filesystem.file_exists.return_value = False
+
+        assert (
+            use_case._is_up_to_date(VIDEO_PATH, TranscodingStatus.NOT_REQUIRED) is True
         )
 
-        result = use_case._is_transcoding_valid(transcoding)
-        assert result is True
+    def test_not_required_video_is_processed_once_its_preview_appears(
+        self, use_case, mock_filesystem
+    ):
+        """Synology can generate the preview after the video was first recorded."""
+        mock_filesystem.file_exists.side_effect = lambda path: path == OUTPUT_PATH
 
-    def test_is_transcoding_valid_pending_status(self, use_case, sample_video):
-        """Test _is_transcoding_valid with pending status."""
-        transcoding = Transcoding(
-            original_video=sample_video, status=TranscodingStatus.PENDING
+        assert (
+            use_case._is_up_to_date(VIDEO_PATH, TranscodingStatus.NOT_REQUIRED) is False
         )
 
-        result = use_case._is_transcoding_valid(transcoding)
-        assert result is False
+    def test_retranscode_requested_during_the_cycle_is_honoured(
+        self, use_case, mock_filesystem, mock_video_repository
+    ):
+        """A video reset while another one is being transcoded is not left for later."""
+        mock_filesystem.find_videos.return_value = ["/m/a.mp4", "/m/b.mp4"]
+        mock_video_repository.find_statuses.side_effect = [
+            {"/m/b.mp4": TranscodingStatus.COMPLETED},
+            {"/m/b.mp4": TranscodingStatus.PENDING},
+            {},
+        ]
 
-    def test_is_transcoding_valid_not_required_status(self, use_case, sample_video):
-        """Test _is_transcoding_valid with NOT_REQUIRED status."""
-        transcoding = Transcoding(
-            original_video=sample_video,
-            transcoded_video=use_case._unknown_video("/test/placeholder.mp4"),
-            status=TranscodingStatus.NOT_REQUIRED,
-        )
+        with patch.object(use_case, "_transcode_video", return_value=True) as transcode:
+            use_case.execute()
 
-        result = use_case._is_transcoding_valid(transcoding)
-        assert result is True
-
-    def test_is_transcoding_valid_wrong_codec(self, use_case, sample_video):
-        """Test _is_transcoding_valid with COMPLETED status (codec validation removed)."""
-        transcoding = Transcoding(
-            original_video=sample_video,
-            transcoded_video=make_video("/test/transcoded.mp4", 1280, 720, codec="vp8"),
-            status=TranscodingStatus.COMPLETED,
-        )
-
-        # COMPLETED status is always valid regardless of codec/resolution
-        result = use_case._is_transcoding_valid(transcoding)
-        assert result is True
-
-    def test_is_transcoding_valid_resolution_too_high(self, use_case, sample_video):
-        """Test _is_transcoding_valid with COMPLETED status (resolution validation removed)."""
-        transcoding = Transcoding(
-            original_video=sample_video,
-            transcoded_video=make_video("/test/transcoded.mp4", 1920, 1080),
-            status=TranscodingStatus.COMPLETED,
-        )
-
-        # COMPLETED status is always valid regardless of codec/resolution
-        result = use_case._is_transcoding_valid(transcoding)
-        assert result is True
+        assert [call.args[0] for call in transcode.call_args_list] == [
+            "/m/a.mp4",
+            "/m/b.mp4",
+        ]
 
     def test_get_output_path(self, use_case, mock_filesystem, temp_dir):
         """Test _get_output_path creates correct path."""
@@ -350,7 +336,7 @@ class TestProcessVideosUseCase:
         """Test execute when transcoding fails."""
         mock_filesystem.find_videos.return_value = [VIDEO_PATH]
         mock_video_repository = use_case.video_repository
-        mock_video_repository.find_by_original_path.return_value = None
+        mock_video_repository.find_statuses.return_value = {}
 
         # Mock _transcode_video to return False (failure)
         with patch.object(use_case, "_transcode_video", return_value=False):
@@ -509,7 +495,7 @@ class TestProcessVideosUseCase:
 
         mock_filesystem.find_videos.return_value = [VIDEO_PATH]
         mock_filesystem.file_exists.return_value = True
-        mock_video_repository.find_by_original_path.return_value = None
+        mock_video_repository.find_statuses.return_value = {}
         mock_transcoder.transcode.return_value = True
 
         with patch.object(use_case, "_get_output_path", return_value=OUTPUT_PATH):

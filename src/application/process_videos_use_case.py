@@ -181,11 +181,13 @@ class ProcessVideosUseCase:
         # Find all videos
         video_paths = self.filesystem.find_videos(self.video_input_path)
 
+        statuses = self.video_repository.find_statuses()
+
         for video_path in video_paths:
             result.total_processed += 1
 
             # Step 1: Check if video is already transcoded
-            if self._is_video_transcoded(video_path):
+            if self._is_up_to_date(video_path, statuses.get(video_path)):
                 result.already_transcoded += 1
                 continue
 
@@ -195,25 +197,31 @@ class ProcessVideosUseCase:
             else:
                 result.errors += 1
 
+            # A transcode can take minutes: reload so a retranscode requested from
+            # the dashboard meanwhile is still honoured in this cycle.
+            statuses = self.video_repository.find_statuses()
+
         return result
 
-    def _is_video_transcoded(self, video_path: str) -> bool:
+    def _is_up_to_date(
+        self, video_path: str, status: Optional[TranscodingStatus]
+    ) -> bool:
         """
-        Checks if a video is already transcoded.
+        Checks whether a video needs no work in this cycle.
 
         Args:
             video_path: Path to the video file
+            status: Recorded status of the video, None when it has no record
 
         Returns:
-            True if video is already transcoded and valid, False otherwise
+            True if there is nothing to do, False if the video must be processed
         """
-        existing_transcoding = self.video_repository.find_by_original_path(video_path)
+        if status == TranscodingStatus.NOT_REQUIRED:
+            # Synology may generate its preview after this application first saw the
+            # video, so the absence that justified the record is checked again.
+            return not self.filesystem.file_exists(self._output_path(video_path))
 
-        if not existing_transcoding:
-            return False
-
-        # Verify if existing transcoding is valid
-        return self._is_transcoding_valid(existing_transcoding)
+        return status == TranscodingStatus.COMPLETED
 
     def _transcode_video(self, video_path: str) -> bool:
         """
@@ -326,25 +334,6 @@ class ProcessVideosUseCase:
         )
 
         return True
-
-    def _is_transcoding_valid(self, transcoding: Transcoding) -> bool:
-        """
-        Verifies if an existing transcoding is valid.
-
-        Args:
-            transcoding: Transcoding to verify
-
-        Returns:
-            True if valid, False otherwise
-        """
-        # Check status
-        if (
-            transcoding.status == TranscodingStatus.COMPLETED
-            or transcoding.status == TranscodingStatus.NOT_REQUIRED
-        ):
-            return True
-
-        return False
 
     def _calculate_output_height(self, video_track: VideoTrack) -> int:
         """
@@ -460,8 +449,16 @@ class ProcessVideosUseCase:
         Returns:
             Output path for transcoded video
         """
-        video_dir = os.path.dirname(original_path)
-        video_name = os.path.basename(original_path)
-        ea_dir = os.path.join(video_dir, "@eaDir", video_name)
-        self.filesystem.ensure_directory(ea_dir)
-        return os.path.join(ea_dir, "SYNOPHOTO_FILM_H.mp4")
+        output_path = self._output_path(original_path)
+        self.filesystem.ensure_directory(os.path.dirname(output_path))
+        return output_path
+
+    @staticmethod
+    def _output_path(original_path: str) -> str:
+        """Builds the path of Synology's preview file, without touching the disk."""
+        return os.path.join(
+            os.path.dirname(original_path),
+            "@eaDir",
+            os.path.basename(original_path),
+            "SYNOPHOTO_FILM_H.mp4",
+        )

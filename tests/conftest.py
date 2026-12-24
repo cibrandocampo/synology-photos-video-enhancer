@@ -31,6 +31,7 @@ def mock_video_repository():
     """Creates a mock VideoRepository."""
     mock = Mock()
     mock.find_by_original_path = Mock(return_value=None)
+    mock.find_statuses = Mock(return_value={})
     mock.exists_by_original_path = Mock(return_value=False)
     mock.save = Mock()
     return mock

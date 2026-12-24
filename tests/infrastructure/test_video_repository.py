@@ -64,6 +64,13 @@ class TestVideoRepositorySQL:
         
         assert found is None
     
+    def test_find_statuses_maps_paths_to_statuses(self, repository, sample_transcoding):
+        repository.save(sample_transcoding)
+
+        assert repository.find_statuses() == {
+            sample_transcoding.original_video.path: TranscodingStatus.COMPLETED
+        }
+
     def test_exists_by_original_path_true(self, repository, sample_transcoding):
         """Test exists_by_original_path returns True when transcoding exists."""
         repository.save(sample_transcoding)

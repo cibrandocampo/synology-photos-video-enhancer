@@ -120,8 +120,8 @@ The index remains the fallback rather than being dropped, for two reasons:
    separately as stream side data (`rotation=-90`). Any consumer of `ffprobe` output must apply that swap itself or
    it will treat the video as landscape.
 
-The probing cost is bounded: metadata is read only for videos not already recorded as `completed` or
-`not_required`, so it is one subprocess per *new* video, not one per video per cycle.
+The probing cost is bounded: metadata is read only for videos not already recorded as `completed`, or as
+`not_required` and still without a preview, so it is one subprocess per *new* video, not one per video per cycle.
 
 The index is never used to measure a file this application has just written — its record of that file still
 describes the version that was overwritten.

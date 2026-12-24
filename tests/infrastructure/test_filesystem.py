@@ -2,6 +2,7 @@
 import pytest
 import os
 from pathlib import Path
+from unittest.mock import patch
 from infrastructure.filesystem.local_filesystem import LocalFilesystem
 
 
@@ -186,3 +187,31 @@ class TestLocalFilesystem:
         assert video1 in videos
         assert video2 in videos
 
+    def test_find_videos_never_enters_eadir(self, filesystem, temp_dir):
+        """Most of a Synology library lives there; walking it is what made scans slow."""
+        os.makedirs(os.path.join(temp_dir, "album", "@eaDir", "video.mp4"))
+
+        with patch("os.scandir", wraps=os.scandir) as scandir:
+            filesystem.find_videos(temp_dir)
+
+        assert [call.args[0] for call in scandir.call_args_list] == [
+            temp_dir,
+            os.path.join(temp_dir, "album"),
+        ]
+
+    def test_find_videos_follows_linked_directories(self, filesystem, temp_dir):
+        library = Path(temp_dir, "library")
+        elsewhere = Path(temp_dir, "elsewhere")
+        library.mkdir()
+        elsewhere.mkdir()
+        (elsewhere / "video.mp4").touch()
+        (library / "linked").symlink_to(elsewhere)
+
+        assert filesystem.find_videos(str(library)) == [
+            str(library / "linked" / "video.mp4")
+        ]
+
+    def test_find_videos_ignores_hidden_files(self, filesystem, temp_dir):
+        Path(temp_dir, "._video.mp4").touch()
+
+        assert filesystem.find_videos(temp_dir) == []

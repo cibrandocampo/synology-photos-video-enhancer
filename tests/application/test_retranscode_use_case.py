@@ -15,6 +15,9 @@ class _StubVideoRepository(VideoRepository):
     def find_by_original_path(self, original_path: str):
         return None
 
+    def find_statuses(self):
+        return {}
+
     def exists_by_original_path(self, original_path: str) -> bool:
         return False
 
@@ -36,6 +39,9 @@ class _ExplodingVideoRepository(VideoRepository):
         self._error = error
 
     def find_by_original_path(self, original_path: str):
+        raise self._error
+
+    def find_statuses(self):
         raise self._error
 
     def exists_by_original_path(self, original_path: str) -> bool:
