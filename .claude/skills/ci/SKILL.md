@@ -17,7 +17,7 @@ like `make test`. If a CI step and a `make` target do the same thing, they must 
 |---|---|---|---|
 | `ci.yml` | push and PR to `master` / `develop` | builds the test image, runs the suite with coverage, uploads to Codecov | `make test` |
 | `build-push.yml` | push to `master` / `develop`, published release | tests, then buildx multi-arch (amd64, arm64) with `APP_VERSION=$(git describe --tags --always --abbrev=5)`, pushes to Docker Hub, updates the Docker Hub description from `README.md` | `docker buildx build --platform linux/amd64,linux/arm64 .` |
-| `update-dependencies.yml` | Mondays 02:00, manual | rebuilds the latest tag's code to refresh base image and packages; pushes `stable` and the version tag | — |
+| `update-dependencies.yml` | Mondays 02:00, manual | rebuilds the latest tag's code without cache to refresh base image and packages, with `APP_VERSION` set to that tag; pushes `stable` and the version tag | — |
 | `site-deploy.yml` | push to `master`, manual | builds `site/` (Node 24, `npm ci`, Astro) and deploys it to GitHub Pages | the site command in the `dev-workflow` skill |
 
 There is **no lint step in CI**: `make lint` is the local gate and the `qa` agent runs it.

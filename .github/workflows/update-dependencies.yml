@@ -64,10 +64,13 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The point of this job is fresh packages: cached apt and pip layers would
+          # keep the old ones whenever the base image has not changed.
+          pull: true
+          no-cache: true
           build-args: |
             PY_IMAGE=python:3.14-slim-bookworm
+            APP_VERSION=${{ steps.get_tag.outputs.tag }}
       
       - name: Update Docker Hub description
         if: steps.get_tag.outputs.skip != 'true'
