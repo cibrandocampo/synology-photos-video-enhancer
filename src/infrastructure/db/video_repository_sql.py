@@ -1,5 +1,5 @@
 """SQL implementation of video repository."""
-from typing import Optional
+from typing import Dict, Optional
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -87,6 +87,17 @@ class VideoRepositorySQL(VideoRepository):
         finally:
             session.close()
     
+    def find_statuses(self) -> Dict[str, TranscodingStatus]:
+        """Reads the status of every recorded transcoding, keyed by original path."""
+        session: Session = self.db_connection.get_session()
+        try:
+            rows = session.query(
+                TranscodingModel.original_video_path, TranscodingModel.status
+            ).all()
+            return {path: TranscodingStatus(status) for path, status in rows}
+        finally:
+            session.close()
+
     def exists_by_original_path(self, original_path: str) -> bool:
         """Checks if a transcoding exists for the given original video path."""
         return self.find_by_original_path(original_path) is not None

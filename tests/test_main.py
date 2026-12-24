@@ -1,4 +1,5 @@
 """Tests for main.py."""
+import pytest
 from unittest.mock import Mock, patch
 
 
@@ -13,8 +14,9 @@ class TestSignalHandler:
         # Reset flag using the module's global
         main._shutdown_requested = False
         
-        # Call signal handler
-        main._signal_handler(signum=2, frame=None)
+        # It also interrupts whatever is running: a flag alone waits for the cycle to end
+        with pytest.raises(KeyboardInterrupt):
+            main._signal_handler(signum=2, frame=None)
         
         assert main._shutdown_requested is True
 

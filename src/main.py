@@ -42,11 +42,18 @@ _shutdown_requested = False
 
 
 def _signal_handler(signum, frame):
-    """Handles shutdown signals gracefully."""
+    """
+    Handles shutdown signals gracefully.
+
+    Raises KeyboardInterrupt because a flag alone is not seen until the current
+    processing cycle ends, long after Docker has killed the container. The exception
+    stops FFmpeg at once and lets the transcoder discard its unfinished file.
+    """
     global _shutdown_requested
     logger = Logger.get_logger()
     logger.info(f"Received signal {signum}, shutting down gracefully...")
     _shutdown_requested = True
+    raise KeyboardInterrupt
 
 
 def _run_processing(controller, logger, execution_interval=None):
@@ -133,8 +140,8 @@ def main():
         # both read `30 1` and are indistinguishable — and the pipeline now treats the
         # two differently. Only ffprobe can tell them apart.
         # The cost is bounded: metadata is read only for videos not already recorded
-        # as completed or not_required, so this is one subprocess per *new* video,
-        # not one per video per cycle.
+        # as completed, or as not_required and still without a preview, so this is one
+        # subprocess per *new* video, not one per video per cycle.
         ffprobe_reader = FFprobeMetadataReader(logger)
         metadata_reader = ChainedMetadataReader(
             [

@@ -13,6 +13,27 @@ from that far back.
 
 ---
 
+## Videos recorded as `not_required` are being transcoded
+
+**Applies to**: upgrades from **4.4.1 or earlier**.
+
+### What you would see
+
+The first runs after upgrading take longer, and the `not_required` count goes down while `completed`
+goes up.
+
+### What happened
+
+Older versions decided once: a video seen before Synology had generated its preview was recorded as
+`not_required` for good, even if the preview appeared minutes later. The preview is now looked for again
+on every run, so those videos finally get their enhanced version.
+
+### What to do
+
+Nothing. The count settles once the pending videos are processed.
+
+---
+
 ## Odd resolutions in the dashboard: `44100x2`, `2x1280`
 
 **Applies to**: databases written by **4.2.2 or earlier**. The repair tool ships in **4.2.4**.

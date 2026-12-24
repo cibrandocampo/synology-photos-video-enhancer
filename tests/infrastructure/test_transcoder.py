@@ -1,5 +1,8 @@
 """Tests for FFmpeg transcoder."""
 
+import os
+import subprocess
+
 import pytest
 from unittest.mock import Mock, patch
 from domain.models.transcoding import (
@@ -104,10 +107,10 @@ class TestFFmpegTranscoder:
         assert result is False
 
     def test_build_ffmpeg_command_includes_output(self, transcoder):
-        """Test that build_ffmpeg_command includes output file."""
+        """FFmpeg writes beside the preview, never onto it."""
         cmd = transcoder._build_ffmpeg_command()
 
-        assert transcoder.transcoding.transcoded_video.path in cmd
+        assert cmd[-1] == "/test/@eaDir/original.mp4/SYNOPHOTO_FILM_H.tmp.mp4"
 
     def test_build_ffmpeg_command_includes_input(self, transcoder):
         """Test that build_ffmpeg_command includes input file."""
@@ -268,18 +271,6 @@ class TestFFmpegTranscoder:
 
         # Should not include profile when None
         assert "-profile:v" not in cmd
-
-    @patch("infrastructure.transcoder.ffmpeg_transcoder.subprocess.run")
-    def test_transcode_success(self, mock_subprocess, transcoder):
-        """Test successful transcoding."""
-        mock_result = Mock()
-        mock_result.returncode = 0
-        mock_subprocess.return_value = mock_result
-
-        result = transcoder.transcode()
-
-        assert result is True
-        mock_subprocess.assert_called_once()
 
     @patch("infrastructure.transcoder.ffmpeg_transcoder.subprocess.run")
     def test_transcode_failure_logs_error(self, mock_subprocess, transcoder):
@@ -469,3 +460,128 @@ class TestFramerateArguments:
 
         assert "-profile:v" not in command
         assert "-fps_mode" in command
+
+
+class TestPreviewReplacement:
+    """The existing preview is replaced by a complete file or not at all."""
+
+    RUN = "infrastructure.transcoder.ffmpeg_transcoder.subprocess.run"
+
+    @pytest.fixture
+    def preview(self, tmp_path):
+        path = tmp_path / "SYNOPHOTO_FILM_H.mp4"
+        path.write_bytes(b"previous")
+        return path
+
+    @pytest.fixture
+    def transcoder(self, preview, sample_transcoding_configuration, sample_video):
+        transcoding = Transcoding(
+            original_video=sample_video,
+            transcoded_video=sample_video.model_copy(update={"path": str(preview)}),
+            configuration=sample_transcoding_configuration,
+            status=TranscodingStatus.PENDING,
+        )
+        return FFmpegTranscoder(transcoding, Mock(video_acceleration=None), Mock())
+
+    @staticmethod
+    def _ffmpeg(content, error=None):
+        """Stands in for FFmpeg: writes to its output argument, then ends or fails."""
+
+        def run(cmd, **kwargs):
+            with open(cmd[-1], "wb") as output:
+                output.write(content)
+            if error is not None:
+                raise error
+
+        return run
+
+    def test_success_replaces_the_preview(self, transcoder, preview):
+        with patch(self.RUN, side_effect=self._ffmpeg(b"new")):
+            assert transcoder.transcode() is True
+
+        assert preview.read_bytes() == b"new"
+
+    def test_failure_keeps_the_previous_preview(self, transcoder, preview):
+        error = subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"broken")
+        with patch(self.RUN, side_effect=self._ffmpeg(b"par", error)):
+            assert transcoder.transcode() is False
+
+        assert preview.read_bytes() == b"previous"
+
+    def test_interruption_leaves_only_the_previous_preview(self, transcoder, preview):
+        with patch(self.RUN, side_effect=self._ffmpeg(b"par", KeyboardInterrupt())):
+            with pytest.raises(KeyboardInterrupt):
+                transcoder.transcode()
+
+        assert {p.name: p.read_bytes() for p in preview.parent.iterdir()} == {
+            "SYNOPHOTO_FILM_H.mp4": b"previous"
+        }
+
+    def test_permissions_are_kept(self, transcoder, preview):
+        """Synology Photos must still be able to read the file it created."""
+        preview.chmod(0o640)
+        with patch(self.RUN, side_effect=self._ffmpeg(b"new")):
+            transcoder.transcode()
+
+        assert preview.stat().st_mode & 0o777 == 0o640
+
+    def test_owner_is_kept(self, transcoder, preview):
+        os.chown(preview, 1234, 5678)
+        with patch(self.RUN, side_effect=self._ffmpeg(b"new")):
+            transcoder.transcode()
+
+        assert (preview.stat().st_uid, preview.stat().st_gid) == (1234, 5678)
+
+    def test_modification_time_is_that_of_the_new_file(self, transcoder, preview):
+        os.utime(preview, (1000, 1000))
+        with patch(self.RUN, side_effect=self._ffmpeg(b"new")):
+            transcoder.transcode()
+
+        assert preview.stat().st_mtime > 1000
+
+    def test_unsupported_permission_copy_does_not_lose_the_result(
+        self, transcoder, preview
+    ):
+        with (
+            patch(self.RUN, side_effect=self._ffmpeg(b"new")),
+            patch(
+                "infrastructure.transcoder.ffmpeg_transcoder.shutil.copystat",
+                side_effect=PermissionError,
+            ),
+        ):
+            assert transcoder.transcode() is True
+
+        assert preview.read_bytes() == b"new"
+
+    def test_unsupported_attribute_copy_still_keeps_owner_and_mode(
+        self, transcoder, preview
+    ):
+        os.chown(preview, 1234, 5678)
+        preview.chmod(0o640)
+        with (
+            patch(self.RUN, side_effect=self._ffmpeg(b"new")),
+            patch(
+                "infrastructure.transcoder.ffmpeg_transcoder.shutil.copystat",
+                side_effect=OSError,
+            ),
+        ):
+            transcoder.transcode()
+
+        result = preview.stat()
+        assert (result.st_uid, result.st_gid, result.st_mode & 0o777) == (
+            1234,
+            5678,
+            0o640,
+        )
+
+    def test_failed_replacement_is_a_failed_transcode(self, transcoder, preview):
+        with (
+            patch(self.RUN, side_effect=self._ffmpeg(b"new")),
+            patch(
+                "infrastructure.transcoder.ffmpeg_transcoder.os.replace",
+                side_effect=PermissionError,
+            ),
+        ):
+            assert transcoder.transcode() is False
+
+        assert [p.name for p in preview.parent.iterdir()] == ["SYNOPHOTO_FILM_H.mp4"]

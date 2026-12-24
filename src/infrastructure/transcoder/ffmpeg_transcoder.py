@@ -1,5 +1,7 @@
 """FFmpeg transcoder implementation."""
 
+import os
+import stat
 import subprocess
 import shutil
 from typing import List
@@ -64,6 +66,9 @@ class FFmpegTranscoder(Transcoder):
         """
         Transcodes the video using ffmpeg with configured parameters.
 
+        FFmpeg writes to a temporary file next to the preview, which replaces it only
+        once complete: a failed or interrupted run leaves the existing preview intact.
+
         Returns:
             True if transcoding succeeded, False otherwise
         """
@@ -74,10 +79,11 @@ class FFmpegTranscoder(Transcoder):
         cmd = self._build_ffmpeg_command()
 
         try:
-            result = subprocess.run(
+            subprocess.run(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
             )
-            return result.returncode == 0
+            self._publish_output()
+            return True
         except subprocess.CalledProcessError as e:
             error_output = (
                 e.stderr.decode("utf-8", errors="replace")
@@ -89,6 +95,39 @@ class FFmpegTranscoder(Transcoder):
             )
             self.logger.warning(error_output)
             return False
+        except OSError as error:
+            self.logger.warning(
+                f"Could not produce {self.transcoding.transcoded_video.path}: {error}"
+            )
+            return False
+        finally:
+            # Also reached when a shutdown signal interrupts FFmpeg.
+            if os.path.exists(self._temporary_path):
+                os.remove(self._temporary_path)
+
+    @property
+    def _temporary_path(self) -> str:
+        """Path FFmpeg writes to; same directory, so the final rename is atomic."""
+        root, extension = os.path.splitext(self.transcoding.transcoded_video.path)
+        return f"{root}.tmp{extension}"
+
+    def _publish_output(self) -> None:
+        """Moves the finished file over the preview, keeping its owner and permissions."""
+        output_path = self.transcoding.transcoded_video.path
+        try:
+            previous = os.stat(output_path)
+            # Mode and owner go first: they decide who can read the file, and must
+            # not be lost if the extended attributes copystat adds cannot be copied.
+            os.chmod(self._temporary_path, stat.S_IMODE(previous.st_mode))
+            os.chown(self._temporary_path, previous.st_uid, previous.st_gid)
+            shutil.copystat(output_path, self._temporary_path)
+            # copystat brings the old modification time along; this file is new.
+            os.utime(self._temporary_path)
+        except OSError as error:
+            self.logger.warning(
+                f"Could not copy the permissions of {output_path}: {error}"
+            )
+        os.replace(self._temporary_path, output_path)
 
     @staticmethod
     def _rational(framerate) -> str:
@@ -146,7 +185,7 @@ class FFmpegTranscoder(Transcoder):
         cmd.extend(self._build_audio_command())
 
         # Add output file
-        cmd.append(self.transcoding.transcoded_video.path)
+        cmd.append(self._temporary_path)
 
         return cmd
 

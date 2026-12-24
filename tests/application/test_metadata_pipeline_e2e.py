@@ -88,6 +88,9 @@ class _RecordingRepository:
     def find_by_original_path(self, original_path: str) -> Optional[Transcoding]:
         return None
 
+    def find_statuses(self):
+        return {}
+
     def exists_by_original_path(self, original_path: str) -> bool:
         return False
 

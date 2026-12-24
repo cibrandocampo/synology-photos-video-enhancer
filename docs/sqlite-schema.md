@@ -32,7 +32,8 @@ The `status` field can have the following values:
 - **`pending`**: Video is waiting to be processed
 - **`in_progress`**: Video is currently being transcoded
 - **`completed`**: Video was successfully transcoded
-- **`not_required`**: Video is already in the correct format and doesn't need transcoding
+- **`not_required`**: Synology has generated no preview for this video, so there is nothing to improve. Checked again
+  every cycle: if the preview appears later, the video is processed
 - **`failed`**: Transcoding failed (check `error_message` for details)
 
 ### Indexes

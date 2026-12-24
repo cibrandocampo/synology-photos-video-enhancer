@@ -1,6 +1,5 @@
 """Local filesystem implementation."""
 import os
-import glob
 from typing import List, Optional
 from pathlib import Path
 
@@ -24,18 +23,24 @@ class LocalFilesystem(Filesystem):
         if not os.path.isdir(directory):
             return []
         
+        suffixes = tuple(f'.{extension}' for extension in self.video_extensions)
         video_files = []
-        for extension in self.video_extensions:
-            pattern = os.path.join(directory, '**', f'*.{extension}')
-            video_files.extend(glob.iglob(pattern, recursive=True))
+        for root, directories, files in os.walk(directory, followlinks=True):
+            # Pruned in place so Synology's directories are never entered: @eaDir
+            # holds one folder per photo and video, most of the tree.
+            directories[:] = [name for name in directories if self._is_searchable(name)]
+            video_files.extend(
+                os.path.join(root, name)
+                for name in files
+                if name.endswith(suffixes) and self._is_searchable(name)
+            )
         
-        # Filter out files in @eaDir and #recycle (Synology directories)
-        original_video_files = [
-            video_path for video_path in video_files
-            if '@eaDir' not in video_path and '#recycle' not in video_path
-        ]
-        
-        return sorted(original_video_files)
+        return sorted(video_files)
+
+    @staticmethod
+    def _is_searchable(name: str) -> bool:
+        """Rejects hidden entries and Synology's @eaDir and #recycle directories."""
+        return not name.startswith('.') and '@eaDir' not in name and '#recycle' not in name
     
     def file_exists(self, path: str) -> bool:
         """Checks if a file exists."""
