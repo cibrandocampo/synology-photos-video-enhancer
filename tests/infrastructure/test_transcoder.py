@@ -532,47 +532,31 @@ class TestPreviewReplacement:
 
         assert (preview.stat().st_uid, preview.stat().st_gid) == (1234, 5678)
 
-    def test_modification_time_is_that_of_the_new_file(self, transcoder, preview):
-        os.utime(preview, (1000, 1000))
-        with patch(self.RUN, side_effect=self._ffmpeg(b"new")):
-            transcoder.transcode()
+    def test_mode_is_not_set_again_when_it_already_matches(self, transcoder, preview):
+        """On DSM any chmod discards the ACL the new file inherits from its folder."""
+        with (
+            patch(self.RUN, side_effect=self._ffmpeg(b"new")),
+            patch(
+                "infrastructure.transcoder.ffmpeg_transcoder.os.chmod", wraps=os.chmod
+            ) as chmod,
+        ):
+            assert transcoder.transcode() is True
 
-        assert preview.stat().st_mtime > 1000
+        chmod.assert_not_called()
 
-    def test_unsupported_permission_copy_does_not_lose_the_result(
+    def test_unsupported_owner_change_does_not_lose_the_result(
         self, transcoder, preview
     ):
         with (
             patch(self.RUN, side_effect=self._ffmpeg(b"new")),
             patch(
-                "infrastructure.transcoder.ffmpeg_transcoder.shutil.copystat",
+                "infrastructure.transcoder.ffmpeg_transcoder.os.chown",
                 side_effect=PermissionError,
             ),
         ):
             assert transcoder.transcode() is True
 
         assert preview.read_bytes() == b"new"
-
-    def test_unsupported_attribute_copy_still_keeps_owner_and_mode(
-        self, transcoder, preview
-    ):
-        os.chown(preview, 1234, 5678)
-        preview.chmod(0o640)
-        with (
-            patch(self.RUN, side_effect=self._ffmpeg(b"new")),
-            patch(
-                "infrastructure.transcoder.ffmpeg_transcoder.shutil.copystat",
-                side_effect=OSError,
-            ),
-        ):
-            transcoder.transcode()
-
-        result = preview.stat()
-        assert (result.st_uid, result.st_gid, result.st_mode & 0o777) == (
-            1234,
-            5678,
-            0o640,
-        )
 
     def test_failed_replacement_is_a_failed_transcode(self, transcoder, preview):
         with (

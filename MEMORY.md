@@ -23,6 +23,9 @@ how to maintain this file is in the `memory-conventions` skill.
   included, is `<byte_length> <content>`; splitting on whitespace shifted every field after a path
   with spaces (fixed in #41, damaged rows repaired with `src/scripts/repair_transcoding_metadata.py`,
   #42). Any new field read from it goes through the domain parser, never a `split()`.
+- **On DSM, any `chmod` discards a file's ACL**, even to the mode it already has, and so does
+  `shutil.copystat`. New files inherit the right ACL from `@eaDir` and `chown` keeps it (measured on the
+  NAS, 2026-12). v4.4.2 lost the ACL of every preview it replaced; only a NAS check can catch this.
 - **Lint gate is `E4,E7,E9,F`, not bare `ruff check`.** There is no ruff config and no CI lint step.
   Current ruff defaults are much wider (~190 pre-existing style findings), and `ruff format --check`
   would rewrite most files: the repo has never been format-clean. `make lint` is the gate; format only
