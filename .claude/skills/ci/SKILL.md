@@ -20,6 +20,9 @@ like `make test`. If a CI step and a `make` target do the same thing, they must 
 | `update-dependencies.yml` | Mondays 02:00, manual | rebuilds the latest tag's code without cache to refresh base image and packages, with `APP_VERSION` set to that tag; pushes `stable` and the version tag | — |
 | `site-deploy.yml` | push to `master`, manual | builds `site/` (Node 24, `npm ci`, Astro) and deploys it to GitHub Pages | the site command in the `dev-workflow` skill |
 
+`dependabot.yml` opens one weekly PR for the whole repository (Python, site npm and actions), assigned to
+the maintainer. Python and FFmpeg versions are not tracked there: the file says why.
+
 There is **no lint step in CI**: `make lint` is the local gate and the `qa` agent runs it.
 
 ## Docker Hub tags

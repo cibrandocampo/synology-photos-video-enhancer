@@ -1,0 +1,34 @@
+# One weekly dependency update PR for the whole repository: every entry joins the multi-ecosystem group
+# `weekly` with all its dependencies, so the PR carries every update at once and they are checked together.
+#
+# - Python and FFmpeg are not listed: the Dockerfile follows `python:3.14-slim-bookworm` and Jellyfin's
+#   package, both refreshed by the weekly image rebuild. A new Python version is adopted by hand, in the
+#   Dockerfile and the workflows at the same time.
+# - `overrides` in site/package.json are not updated here: drop them once svgo accepts css-select 7.
+version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
+    assignees: ["cibrandocampo"]
+
+updates:
+  - package-ecosystem: pip
+    directories: ["/", "/dev"]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+
+  - package-ecosystem: npm
+    directory: /site
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    ignore:
+      # @astrojs/check does not accept TypeScript 7 yet.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
