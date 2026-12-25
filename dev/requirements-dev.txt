@@ -1,7 +1,7 @@
 # Development dependencies
-debugpy>=1.8.22
+debugpy>=1.8.23
 pytest>=9.2.0
 pytest-mock>=3.17.0
 pytest-cov>=7.1.0
 pytest-asyncio>=1.5.0
-httpx2>=2.18.0
+httpx2>=2.18.1
